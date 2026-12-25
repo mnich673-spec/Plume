@@ -1,0 +1,24 @@
+name: Buduj Plume HUD
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/**', 'build.gradle', 'settings.gradle']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.12' }
+      - run: gradle build --no-daemon
+      - name: Opublikuj mod
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp build/libs/plumehud-1.0.0.jar PlumeHUD-1.21.1.jar
+          gh release view hud || gh release create hud --prerelease --title "Plume HUD" --notes "Mod dla launchera Plume"
+          gh release upload hud PlumeHUD-1.21.1.jar --clobber

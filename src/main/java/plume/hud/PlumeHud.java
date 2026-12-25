@@ -9,13 +9,21 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Items;
 import net.minecraft.item.ItemStack;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class PlumeHud implements ClientModInitializer {
     private boolean visible = true;
+    private boolean showTarget = false;
     private final Clicks left = new Clicks();
     private final Clicks right = new Clicks();
 
@@ -37,8 +45,11 @@ public class PlumeHud implements ClientModInitializer {
     public void onInitializeClient() {
         KeyBinding toggle = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.plumehud.toggle", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "category.plumehud"));
+        KeyBinding target = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "Plume: podgląd przeciwnika", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_J, "category.plumehud"));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (toggle.wasPressed()) visible = !visible;
+            while (target.wasPressed()) showTarget = !showTarget;
         });
         HudRenderCallback.EVENT.register((context, tickCounter) -> render(context));
     }
@@ -65,16 +76,69 @@ public class PlumeHud implements ClientModInitializer {
         key(ctx, mc, right.update(rmb) + " CPS", 39, 76, 31, rmb);
         key(ctx, mc, "SPACJA", 6, 98, 64, mc.options.jumpKey.isPressed());
 
-        int y = 122;
-        for (ItemStack stack : mc.player.getArmorItems()) {
-            // kolejność w grze to buty → hełm, więc rysujemy od dołu
-            if (!stack.isEmpty()) {
-                int row = y + 54;
-                ctx.drawItem(stack, 6, row);
-                if (stack.isDamageable()) text(ctx, mc, String.valueOf(stack.getMaxDamage() - stack.getDamage()), 26, row + 4);
-            }
-            y -= 18;
+        // własne serca, pancerz i totemy
+        text(ctx, mc, health(mc.player) + "  Pancerz: " + mc.player.getArmor()
+                + "  Totemy: " + mc.player.getInventory().count(Items.TOTEM_OF_UNDYING), 6, 122);
+
+        // set od hełmu do butów + przedmiot w ręce i w drugiej ręce
+        List<ItemStack> items = armor(mc.player);
+        items.add(mc.player.getMainHandStack());
+        items.add(mc.player.getOffHandStack());
+        int y = 136;
+        for (ItemStack stack : items) {
+            if (stack.isEmpty() || !stack.isDamageable()) continue;
+            item(ctx, mc, stack, 6, y);
+            y += 18;
         }
+
+        // aktywne efekty z czasem
+        for (StatusEffectInstance effect : mc.player.getStatusEffects()) {
+            int seconds = effect.getDuration() / 20;
+            String time = effect.isInfinite() ? "∞" : String.format("%d:%02d", seconds / 60, seconds % 60);
+            text(ctx, mc, effect.getEffectType().value().getName().getString()
+                    + " " + (effect.getAmplifier() + 1) + "  " + time, 6, y + 4);
+            y += 12;
+        }
+
+        // gracz pod celownikiem (klawisz J), niewidzialnych nie pokazujemy
+        if (showTarget && mc.targetedEntity instanceof PlayerEntity other && !other.isInvisible()) {
+            int x = ctx.getScaledWindowWidth() / 2 - 60;
+            text(ctx, mc, other.getName().getString(), x, 8);
+            text(ctx, mc, health(other), x, 20);
+            int column = x;
+            for (ItemStack stack : armor(other)) {
+                if (stack.isEmpty()) continue;
+                ctx.drawItem(stack, column, 32);
+                if (stack.isDamageable()) text(ctx, mc, percent(stack) + "%", column, 50);
+                column += 30;
+            }
+        }
+    }
+
+    private static String health(LivingEntity entity) {
+        // 2 punkty zdrowia = 1 serce
+        String result = String.format("\u2764 %.1f/%.0f", entity.getHealth() / 2, entity.getMaxHealth() / 2);
+        if (entity.getAbsorptionAmount() > 0) result += String.format(" (+%.1f)", entity.getAbsorptionAmount() / 2);
+        return result;
+    }
+
+    private static List<ItemStack> armor(PlayerEntity player) {
+        List<ItemStack> list = new ArrayList<>();
+        player.getArmorItems().forEach(list::add);
+        Collections.reverse(list); // gra podaje od butów
+        return list;
+    }
+
+    private static int percent(ItemStack stack) {
+        return 100 * (stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage();
+    }
+
+    private void item(DrawContext ctx, MinecraftClient mc, ItemStack stack, int x, int y) {
+        int p = percent(stack);
+        int color = p > 50 ? 0xFF55FF55 : p > 20 ? 0xFFFFFF55 : 0xFFFF5555;
+        ctx.drawItem(stack, x, y);
+        ctx.drawTextWithShadow(mc.textRenderer,
+                (stack.getMaxDamage() - stack.getDamage()) + " (" + p + "%)", x + 20, y + 4, color);
     }
 
     private void text(DrawContext ctx, MinecraftClient mc, String s, int x, int y) {

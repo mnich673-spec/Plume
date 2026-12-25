@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "plumehud",
+  "version": "1.0.0",
+  "name": "Plume HUD",
+  "description": "Klawisze, CPS, FPS, ping, koordynaty i zbroja na ekranie.",
+  "environment": "client",
+  "entrypoints": { "client": ["plume.hud.PlumeHud"] },
+  "depends": { "minecraft": "1.21.1", "fabricloader": ">=0.16.0", "fabric-api": "*" }
+}
